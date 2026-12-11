@@ -21,12 +21,13 @@ type S3 struct {
 }
 
 const (
-	BUCKET_API        = "chadedwardsapi"
-	BUCKET_IMAGES     = "chadedwardsbandimages"
-	BUCKET_THUMBNAILS = "chadedwardsbandthumbnails"
-	blacklistKey      = "session-blacklist"
-	KEY_REQUESTS      = "requests"
-	KEY_PHOTOS        = "photos.json"
+	BUCKET_API          = "chadedwardsapi"
+	BUCKET_IMAGES       = "chadedwardsbandimages"
+	BUCKET_THUMBNAILS   = "chadedwardsbandthumbnails"
+	blacklistKey        = "session-blacklist"
+	KEY_REQUESTS        = "requests"
+	KEY_PHOTOS          = "photos.json"
+	PUBLIC_IMAGE_BUCKET = "chadedwardspublicimages"
 )
 
 func NewS3(profile string) (*S3, error) {

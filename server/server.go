@@ -58,6 +58,7 @@ func NewMux(s *Server) (http.Handler, error) {
 	mux.Handle("/request", cors(s.HandlePostRequest))
 	mux.Handle("/auth", cors(gcp.Middleware(status)))            // route to test auth
 	mux.Handle("/test", cors(gcp.Middleware(s.HandleProtected))) // route to test auth
+	mux.Handle("/photos/public/list", cors(s.HandleListPublicPhotos))
 	mux.Handle("/photos/list", cors(s.HandleListPhotos))
 	mux.Handle("/photos/update", cors(gcp.Middleware(s.HandleUpdatePhotos)))
 	mux.Handle("/photos/upload", cors(gcp.Middleware(s.HandleUploadPhotos)))
@@ -74,6 +75,7 @@ func isPermittedOrigin(origin string) string {
 		"https://chadedwardsband.com",
 		"https://www.chadedwardsband.com",
 		"http://localhost:3001",
+		"http://localhost:4000",
 	}
 	for _, permittedOrigin := range permittedOrigins {
 		if permittedOrigin == origin {
@@ -204,6 +206,22 @@ func (s *Server) HandleRequest(w http.ResponseWriter, r *http.Request) {
 	log.Println("request received: ", req)
 	w.Header().Add("Content-Type", "application/json")
 	err := json.NewEncoder(w).Encode(req)
+	if err != nil {
+		log.Print("error encoding response: ", err)
+		httpError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+}
+
+func (s *Server) HandleListPublicPhotos(w http.ResponseWriter, r *http.Request) {
+	urls, err := s.Storage.List(storage.PUBLIC_IMAGE_BUCKET)
+	if err != nil {
+		httpError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Add("Content-Type", "application/json")
+	err = json.NewEncoder(w).Encode(urls)
 	if err != nil {
 		log.Print("error encoding response: ", err)
 		httpError(w, err.Error(), http.StatusInternalServerError)
