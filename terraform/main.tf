@@ -164,7 +164,7 @@ resource "aws_lambda_function" "server" {
 }
 
 data "aws_ssm_parameter" "gemini_key" {
-  name = var.gemini_key
+  name            = var.gemini_key
   with_decryption = true
 }
 
@@ -367,9 +367,9 @@ data "aws_ssm_parameter" "gpt_key" {
 # backend
 terraform {
   backend "s3" {
-    bucket = "remotebackend"
-    key    = "chadedwardsapi/terraform.tfstate"
-    region = "us-west-1"
+    bucket  = "remotebackend"
+    key     = "chadedwardsapi/terraform.tfstate"
+    region  = "us-west-1"
     profile = "jds"
   }
 }
