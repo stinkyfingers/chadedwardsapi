@@ -84,6 +84,16 @@ variable "gemini_key" {
   default = "/chadedwards/gemini_key"
 }
 
+variable "api_domain_name" {
+  type    = string
+  default = "api.chadedwardsband.com"
+}
+
+variable "chadedwardsband_zone_id" {
+  type    = string
+  default = "Z07230841WGGQO6S2Y4IA"
+}
+
 # provider
 terraform {
   required_providers {
@@ -99,34 +109,7 @@ provider "aws" {
   region  = var.region
 }
 
-# import
-data "terraform_remote_state" "stinkyfingers" {
-  backend = "s3"
-  config = {
-    bucket  = "remotebackend"
-    key     = "stinkyfingers/terraform.tfstate"
-    region  = "us-west-1"
-    profile = var.profile
-  }
-}
-
 # Lambda
-resource "aws_lambda_permission" "server" {
-  statement_id  = "AllowExecutionFromApplicationLoadBalancer"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.server.arn
-  principal     = "elasticloadbalancing.amazonaws.com"
-  source_arn    = aws_lb_target_group.target.arn
-}
-
-resource "aws_lambda_permission" "server_live" {
-  statement_id  = "AllowExecutionFromApplicationLoadBalancer"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_alias.server_live.arn
-  principal     = "elasticloadbalancing.amazonaws.com"
-  source_arn    = aws_lb_target_group.target.arn
-}
-
 resource "aws_lambda_alias" "server_live" {
   name             = "live"
   description      = "set a live alias"
@@ -241,31 +224,101 @@ resource "aws_iam_role_policy_attachment" "s3-policy-attach" {
   policy_arn = aws_iam_policy.s3-policy.arn
 }
 
-# ALB
-resource "aws_lb_target_group" "target" {
-  name        = "chadedwardsapi"
-  target_type = "lambda"
+# API Gateway
+resource "aws_apigatewayv2_api" "server" {
+  name          = "chadedwardsapi"
+  protocol_type = "HTTP"
 }
 
-resource "aws_lb_target_group_attachment" "server" {
-  target_group_arn = aws_lb_target_group.target.arn
-  target_id        = aws_lambda_alias.server_live.arn
-  depends_on       = [aws_lambda_permission.server_live]
+resource "aws_apigatewayv2_stage" "server" {
+  api_id      = aws_apigatewayv2_api.server.id
+  name        = "$default"
+  auto_deploy = true
 }
 
-resource "aws_lb_listener_rule" "server" {
-  listener_arn = data.terraform_remote_state.stinkyfingers.outputs.stinkyfingers_https_listener
-  priority     = 22
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.target.arn
+resource "aws_apigatewayv2_integration" "server" {
+  api_id                 = aws_apigatewayv2_api.server.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_alias.server_live.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "server_root" {
+  api_id    = aws_apigatewayv2_api.server.id
+  route_key = "ANY /"
+  target    = "integrations/${aws_apigatewayv2_integration.server.id}"
+}
+
+resource "aws_apigatewayv2_route" "server_proxy" {
+  api_id    = aws_apigatewayv2_api.server.id
+  route_key = "ANY /{proxy+}"
+  target    = "integrations/${aws_apigatewayv2_integration.server.id}"
+}
+
+resource "aws_lambda_permission" "server_apigw" {
+  statement_id  = "AllowExecutionFromAPIGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_alias.server_live.arn
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.server.execution_arn}/*/*"
+}
+
+# custom domain
+resource "aws_acm_certificate" "api" {
+  domain_name       = var.api_domain_name
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
   }
-  condition {
-    path_pattern {
-      values = ["/chadedwardsapi/*"]
+}
+
+resource "aws_route53_record" "api_cert_validation" {
+  for_each = {
+    for dvo in aws_acm_certificate.api.domain_validation_options : dvo.domain_name => {
+      name   = dvo.resource_record_name
+      type   = dvo.resource_record_type
+      record = dvo.resource_record_value
     }
   }
-  depends_on = [aws_lb_target_group.target]
+  zone_id         = var.chadedwardsband_zone_id
+  name            = each.value.name
+  type            = each.value.type
+  records         = [each.value.record]
+  ttl             = 60
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "api" {
+  certificate_arn         = aws_acm_certificate.api.arn
+  validation_record_fqdns = [for r in aws_route53_record.api_cert_validation : r.fqdn]
+}
+
+resource "aws_apigatewayv2_domain_name" "server" {
+  domain_name = var.api_domain_name
+  domain_name_configuration {
+    certificate_arn = aws_acm_certificate_validation.api.certificate_arn
+    endpoint_type   = "REGIONAL"
+    security_policy = "TLS_1_2"
+  }
+}
+
+resource "aws_apigatewayv2_api_mapping" "server" {
+  api_id      = aws_apigatewayv2_api.server.id
+  domain_name = aws_apigatewayv2_domain_name.server.id
+  stage       = aws_apigatewayv2_stage.server.id
+}
+
+resource "aws_route53_record" "api" {
+  zone_id = var.chadedwardsband_zone_id
+  name    = var.api_domain_name
+  type    = "A"
+
+  alias {
+    name                   = aws_apigatewayv2_domain_name.server.domain_name_configuration[0].target_domain_name
+    zone_id                = aws_apigatewayv2_domain_name.server.domain_name_configuration[0].hosted_zone_id
+    evaluate_target_health = false
+  }
 }
 
 # db
@@ -370,7 +423,7 @@ terraform {
     bucket = "remotebackend"
     key    = "chadedwardsapi/terraform.tfstate"
     region = "us-west-1"
-    # profile = "jds"
+    profile = ""
   }
 }
 
