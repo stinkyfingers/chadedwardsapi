@@ -17,5 +17,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	lambda.Start(lambdify.Lambdify(mux))
+	lambda.Start(lambdify.LambdifyAPIGW(mux))
 }
