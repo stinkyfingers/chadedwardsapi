@@ -18,9 +18,9 @@ jobs:
         working-directory: ./terraform
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       - name: build lambda
-        uses: actions/setup-go@v3
+        uses: actions/setup-go@v5
         with:
           go-version: '^1.17'
       - name: build
@@ -32,7 +32,7 @@ jobs:
           ls
           chmod 777 lambda.zip
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v2
+        uses: hashicorp/setup-terraform@v3
       - name: Terraform Format
         id: fmt
         run: terraform fmt -check
